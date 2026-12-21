@@ -1,0 +1,244 @@
+
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>J.A.R.V.I.S.</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #131a26;
+      --border: #243044;
+      --text: #e6edf7;
+      --muted: #93a4bd;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      min-height: 100vh;
+    }
+    header, footer {
+      background: var(--panel);
+      border-color: var(--border);
+      padding: 12px 16px;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    select, button, input {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 14px;
+    }
+    button { cursor: pointer; }
+    button.primary {
+      background: var(--accent);
+      color: #061018;
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+    main {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-width: 900px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    .msg {
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      white-space: pre-wrap;
+    }
+    .msg.user { border-color: var(--accent); margin-left: 12%; }
+    .msg.assistant { margin-right: 12%; }
+    .meta { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    footer { border-top: 1px solid var(--border); }
+    form { display: flex; gap: 8px; max-width: 900px; margin: 0 auto; }
+    form input { flex: 1; }
+    label { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>J.A.R.V.I.S.</strong>
+    <div class="controls">
+      <select id="profileSelect" aria-label="Perfil">
+        <option value="flash">Flash</option>
+        <option value="pro">Pro</option>
+        <option value="core">Core v4</option>
+      </select>
+      <label>
+        <input type="checkbox" id="simModeToggle" checked />
+        Modo simulação
+      </label>
+      <button type="button" id="clearHistoryBtn">Limpar histórico</button>
+    </div>
+  </header>
+
+  <main id="chatLog" aria-live="polite"></main>
+
+  <footer>
+    <form id="chatForm">
+      <input id="promptInput" type="text" placeholder="Escreve uma mensagem..." autocomplete="off" required />
+      <button class="primary" type="submit" id="sendBtn">Enviar</button>
+    </form>
+  </footer>
+
+  <script>
+    const BACKEND_URL = ""; 
+    const STORAGE_KEY = "jarvis_history_v1";
+
+    const chatLog = document.getElementById("chatLog");
+    const chatForm = document.getElementById("chatForm");
+    const promptInput = document.getElementById("promptInput");
+    const sendBtn = document.getElementById("sendBtn");
+    const profileSelect = document.getElementById("profileSelect");
+    const simModeToggle = document.getElementById("simModeToggle");
+    const clearHistoryBtn = document.getElementById("clearHistoryBtn");
+
+    let history = loadHistory();
+    let isSending = false;
+
+    function loadHistory() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function saveHistory() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+      } catch {}
+    }
+
+    function appendMessageToDOM(role, text, profile) {
+      const div = document.createElement("div");
+      div.className = `msg ${role}`;
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      meta.textContent = role === "user" ? "Tu" : `J.A.R.V.I.S. · ${profile || "flash"}`;
+      const body = document.createElement("div");
+      body.textContent = text;
+      div.append(meta, body);
+      chatLog.appendChild(div);
+      chatLog.scrollTop = chatLog.scrollHeight;
+      return div;
+    }
+
+    function showThinkingIndicator(profile) {
+      return appendMessageToDOM("assistant", "A processar...", profile);
+    }
+
+    function renderHistory() {
+      chatLog.innerHTML = "";
+      for (const item of history) {
+        appendMessageToDOM(item.role, item.text, item.profile);
+      }
+    }
+
+    function generateSimulatedResponse(profile, message) {
+      const lower = message.toLowerCase();
+      if (profile === "flash") {
+        return `[Simulação Flash] Resposta rápida para: "${message}".`;
+      }
+      if (profile === "pro") {
+        if (lower.includes("javascript") || lower.includes("node")) {
+          return "[Simulação Pro] Chave isolada em process.env, rotas controladas.";
+        }
+        return `[Simulação Pro] Análise estruturada para: "${message}".`;
+      }
+      return `[Simulação Core v4] Contexto preservado, histórico ativo e modo isolado para: "${message}".`;
+    }
+
+    async function requestBackendChat({ profile, message, history }) {
+      if (!BACKEND_URL) {
+        throw new Error("Sem endpoint de backend configurado.");
+      }
+      const res = await fetch(BACKEND_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ profile, message, history }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Erro HTTP ${res.status}`);
+      }
+      return data.reply || "";
+    }
+
+    chatForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (isSending) return;
+
+      const message = promptInput.value.trim();
+      if (!message) return;
+
+      const profile = profileSelect.value;
+      const useSimulation = simModeToggle.checked || !BACKEND_URL;
+
+      isSending = true;
+      sendBtn.disabled = true;
+      promptInput.value = "";
+
+      history.push({ role: "user", text: message, profile });
+      saveHistory();
+      appendMessageToDOM("user", message, profile);
+
+      const indicator = showThinkingIndicator(profile);
+
+      try {
+        const reply = useSimulation
+          ? generateSimulatedResponse(profile, message)
+          : await requestBackendChat({ profile, message, history: history.slice(0, -1) });
+
+        indicator.querySelector("div:last-child").textContent = reply;
+        history.push({ role: "assistant", text: reply, profile });
+        saveHistory();
+      } catch (err) {
+        const fallback = generateSimulatedResponse(profile, message) +
+          `\n(Aviso: backend indisponível — ${err.message})`;
+        indicator.querySelector("div:last-child").textContent = fallback;
+        history.push({ role: "assistant", text: fallback, profile });
+        saveHistory();
+      } finally {
+        isSending = false;
+        sendBtn.disabled = false;
+        promptInput.focus();
+      }
+    });
+
+    clearHistoryBtn.addEventListener("click", () => {
+      history = [];
+      saveHistory();
+      renderHistory();
+    });
+
+    renderHistory();
+  </script>
+</body>
+</html>
+
